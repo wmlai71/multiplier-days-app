@@ -1,10 +1,8 @@
-from datetime import date
-from calendar import monthrange
+from datetime import date, timedelta
 import exchange_calendars as xcals
 import pandas as pd
 import streamlit as st
 
-# ========== 原有計算函數，完全不變 ==========
 def split_segments(total_trade_days: int):
     base = total_trade_days // 3
     rem = total_trade_days % 3
@@ -17,8 +15,12 @@ def split_segments(total_trade_days: int):
 
 def get_settlement_day(cal, year: int, month: int) -> date:
     d_start = date(year, month, 1)
-    _, last_day = monthrange(year, month)
-    d_end = date(year, month, last_day)
+    next_month = month + 1
+    next_year = year
+    if next_month > 12:
+        next_month = 1
+        next_year = year + 1
+    d_end = date(next_year, next_month, 1) - timedelta(days=1)
     trades = cal.sessions_in_range(d_start, d_end)
     last_trade = trades[-1]
     settlement_ts = cal.previous_session(last_trade)
@@ -58,42 +60,86 @@ def calc_all_multiplier_days(target_year: int, target_month: int):
     group3 = [cycle_end]
 
     return {
-        "target_month": f"{target_year}-{target_month:02d}",
-        "cycle_start(上月结算日)": cycle_start,
-        "cycle_end(当月结算日)": cycle_end,
-        "total_trade_count": T,
-        "segment_split": [s1, s2, s3],
-        "group1_倍数日(3日)": group1,
-        "group2_倍数日(2日)": group2,
-        "group3_倍数日(1日)": group3
+        "year": target_year,
+        "month": target_month,
+        "cycle_start": cycle_start,
+        "cycle_end": cycle_end,
+        "g1": group1,
+        "g2": group2,
+        "g3": group3
     }
 
-# ========== Streamlit UI ==========
-st.set_page_config(page_title="恒指期指倍數日計算器", layout="centered")
-st.title("📈 恒指期指倍數日計算器")
-st.subheader("規則：結算日 = 當月最後交易日的前一個交易日")
+def build_month_calendar_html(year, month, trade_set, g1_set, g2_set, g3_set):
+    first = date(year, month, 1)
+    first_weekday = first.weekday()
+    if month == 12:
+        last_day = date(year+1, 1, 1) - timedelta(days=1)
+    else:
+        last_day = date(year, month+1, 1) - timedelta(days=1)
+    last_d = last_day.day
+
+    # 重點：table-layout:fixed，強制均分；td 固定高度
+    html = "<table style='width:100%;border-collapse:collapse;text-align:center;table-layout:fixed;'>"
+    html += "<tr><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周一</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周二</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周三</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周四</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周五</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周六</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周日</th></tr>"
+
+    current_day = 1
+    html += "<tr>"
+    for _ in range(first_weekday):
+        html += "<td style='border:1px solid #ccc;padding:4px;width:14.28%;height:90px;vertical-align:middle;'></td>"
+    while current_day <= last_d:
+        dt = date(year, month, current_day)
+        if dt in g1_set:
+            bg = "#b8d8ff"
+            txt = f"{current_day}<br/><b>倍數日-1</b>"
+        elif dt in g2_set:
+            bg = "#ffddb8"
+            txt = f"{current_day}<br/><b>倍數日-2</b>"
+        elif dt in g3_set:
+            bg = "#ffb8b8"
+            txt = f"{current_day}<br/><b>倍數日-3<br/>(結算日)</b>"
+        elif dt not in trade_set:
+            bg = "#eeeeee"
+            txt = f"{current_day}"
+        else:
+            bg = "#ffffff"
+            txt = f"{current_day}"
+        # 每一格固定闊同高，垂直置中
+        html += f"<td style='border:1px solid #ccc;padding:4px;width:14.28%;height:90px;vertical-align:middle;background:{bg};'>{txt}</td>"
+        if dt.weekday() == 6:
+            html += "</tr><tr>"
+        current_day += 1
+    remain = 7 - (date(year, month, current_day-1).weekday() + 1)
+    for _ in range(remain):
+        html += "<td style='border:1px solid #ccc;padding:4px;width:14.28%;height:90px;vertical-align:middle;'></td>"
+    html += "</tr></table>"
+    return html
+
+st.set_page_config(page_title="恆指期貨倍數日", layout="centered")
+st.title("📈 恆指期貨倍數日")
 
 col1, col2 = st.columns(2)
 with col1:
-    year = st.number_input("輸入年份", min_value=2020, max_value=2035, value=2026, step=1)
+    year = st.number_input("年份", min_value=2020, max_value=2035, value=2026, step=1)
 with col2:
-    month = st.number_input("輸入月份", min_value=1, max_value=12, value=11, step=1)
+    month = st.number_input("月份", min_value=1, max_value=12, value=11, step=1)
 
-if st.button("開始計算", type="primary"):
-    with st.spinner("正在計算交易日..."):
-        res = calc_all_multiplier_days(int(year), int(month))
+if st.button("計算", type="primary"):
+    res = calc_all_multiplier_days(int(year), int(month))
+    g1_set = set(res["g1"])
+    g2_set = set(res["g2"])
+    g3_set = set(res["g3"])
 
-    st.success("✅ 計算完成")
-    st.markdown("### 結果")
-    for k, v in res.items():
-        st.markdown(f"- **{k}**: {v}")
+    st.subheader(f"{res['year']} 年 {res['month']} 月 月曆")
+    st.markdown("🔵 倍數日組1 | 🟠 倍數日組2 | 🔴 倍數日組3(結算日)")
 
-    # 轉成表格方便複製
-    df_data = []
-    for name, days in [("Group1 (3日)", res["group1_倍数日(3日)"]),
-                       ("Group2 (2日)", res["group2_倍数日(2日)"]),
-                       ("Group3 (1日)", res["group3_倍数日(1日)"])]:
-        for d in days:
-            df_data.append({"組別": name, "倍數日": d})
-    df = pd.DataFrame(df_data)
-    st.dataframe(df, use_container_width=True)
+    cal = xcals.get_calendar("XHKG")
+    first_day = date(year, month, 1)
+    if month == 12:
+        month_end = date(year+1, 1, 1) - timedelta(days=1)
+    else:
+        month_end = date(year, month+1, 1) - timedelta(days=1)
+    month_sessions = cal.sessions_in_range(first_day, month_end)
+    month_trade_set = {d.date() for d in month_sessions}
+
+    calendar_html = build_month_calendar_html(year, month, month_trade_set, g1_set, g2_set, g3_set)
+    st.markdown(calendar_html, unsafe_allow_html=True)
