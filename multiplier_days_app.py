@@ -71,23 +71,37 @@ def calc_all_multiplier_days(target_year: int, target_month: int):
 
 def build_month_calendar_html(year, month, trade_set, g1_set, g2_set, g3_set):
     first = date(year, month, 1)
-    first_weekday = first.weekday()
+    # weekday()：0=周一,6=周日
+    # 新排序：周日(0)、周一(1)、周二(2)、周三(3)、周四(4)、周五(5)、周六(6)
+    first_pos = (first.weekday() + 1) % 7
+
     if month == 12:
         last_day = date(year+1, 1, 1) - timedelta(days=1)
     else:
         last_day = date(year, month+1, 1) - timedelta(days=1)
     last_d = last_day.day
 
-    # 重點：table-layout:fixed，強制均分；td 固定高度
     html = "<table style='width:100%;border-collapse:collapse;text-align:center;table-layout:fixed;'>"
-    html += "<tr><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周一</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周二</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周三</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周四</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周五</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周六</th><th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周日</th></tr>"
+    html += "<tr>"
+    html += "<th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周日</th>"
+    html += "<th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周一</th>"
+    html += "<th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周二</th>"
+    html += "<th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周三</th>"
+    html += "<th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周四</th>"
+    html += "<th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周五</th>"
+    html += "<th style='border:1px solid #ccc;padding:6px;width:14.28%;'>周六</th>"
+    html += "</tr>"
 
     current_day = 1
     html += "<tr>"
-    for _ in range(first_weekday):
+    # 月初空白格
+    for _ in range(first_pos):
         html += "<td style='border:1px solid #ccc;padding:4px;width:14.28%;height:90px;vertical-align:middle;'></td>"
+
     while current_day <= last_d:
         dt = date(year, month, current_day)
+        # 計算呢個日期喺新一行入面嘅位置
+        pos = (dt.weekday() + 1) % 7
         if dt in g1_set:
             bg = "#b8d8ff"
             txt = f"{current_day}<br/><b>倍數日-1</b>"
@@ -103,14 +117,22 @@ def build_month_calendar_html(year, month, trade_set, g1_set, g2_set, g3_set):
         else:
             bg = "#ffffff"
             txt = f"{current_day}"
-        # 每一格固定闊同高，垂直置中
+
         html += f"<td style='border:1px solid #ccc;padding:4px;width:14.28%;height:90px;vertical-align:middle;background:{bg};'>{txt}</td>"
-        if dt.weekday() == 6:
+
+        # ✅ 修正：pos == 6 代表係周六，一行最後一格，要換行
+        if pos == 6:
             html += "</tr><tr>"
+
         current_day += 1
-    remain = 7 - (date(year, month, current_day-1).weekday() + 1)
+
+    # 補齊月底空白格
+    last_dt = date(year, month, current_day - 1)
+    last_pos = (last_dt.weekday() + 1) % 7
+    remain = 6 - last_pos
     for _ in range(remain):
         html += "<td style='border:1px solid #ccc;padding:4px;width:14.28%;height:90px;vertical-align:middle;'></td>"
+
     html += "</tr></table>"
     return html
 
@@ -121,7 +143,7 @@ col1, col2 = st.columns(2)
 with col1:
     year = st.number_input("年份", min_value=2020, max_value=2035, value=2026, step=1)
 with col2:
-    month = st.number_input("月份", min_value=1, max_value=12, value=11, step=1)
+    month = st.number_input("月份", min_value=1, max_value=12, value=12, step=1)
 
 if st.button("計算", type="primary"):
     res = calc_all_multiplier_days(int(year), int(month))
